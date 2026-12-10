@@ -1,0 +1,220 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # Official Cortex image
+    # (cortexproject/cortex on
+    # Docker Hub, the Cortex
+    # project's own image),
+    # version-pinned to the
+    # v1.22.0 tag for amd64 and
+    # arm64 (verified from the
+    # Docker Hub API), not
+    # latest. The image is bundled
+    # unmodified. Cortex is
+    # Apache-2.0 licensed and the
+    # Cortex name belongs to its
+    # owner (see the .lang,
+    # disclosed in all 26
+    # languages). It runs in
+    # single-binary mode
+    # (-target=all: distributor,
+    # ingester, querier, query
+    # frontend, compactor, store
+    # gateway, ruler and
+    # alertmanager in one process)
+    # as a Prometheus long-term
+    # storage / remote-write
+    # receiver with a PromQL query
+    # API, in one container on
+    # this one port; there is an
+    # admin status page but no
+    # dashboard UI. No external
+    # database or object storage
+    # is used: blocks, TSDB WAL,
+    # ruler and alertmanager state
+    # live in the TOS data folder
+    # (below) on the filesystem
+    # backend, and every ring uses
+    # the in-memory store, so no
+    # Consul/etcd is needed
+    # (verified live from an empty
+    # folder).
+    image: cortexproject/cortex:v1.22.0
+    container_name: __APP_ID__
+    restart: unless-stopped
+    user: "0:0"
+    # The TOS data folder is
+    # mounted at /data: it holds
+    # the TSDB WAL and head
+    # chunks, the shipped blocks,
+    # the compactor working data
+    # and the ruler/alertmanager
+    # state. An empty data folder
+    # is safe: first start
+    # initializes everything
+    # (verified live). BACK UP the
+    # data folder and keep it
+    # private: anyone who can read
+    # it can read all stored
+    # metrics. Deleting the app
+    # data folder deletes all
+    # data.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # HTTP port only (9009 inside
+    # the container): Prometheus
+    # remote_write posts to
+    # http://<NAS>:18314/api/v1/push
+    # and PromQL queries use
+    # http://<NAS>:18314/prometheus/api/v1/...
+    # The gRPC port (9095) and the
+    # memberlist gossip port
+    # (7946) are bound to loopback
+    # inside the container only
+    # and are not published. The
+    # connection is unencrypted
+    # plain HTTP and there is NO
+    # authentication (see below):
+    # use it only on a trusted LAN
+    # and never expose it to the
+    # internet (see the .lang,
+    # disclosed in all 26
+    # languages).
+    ports:
+      - "18314:9009"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+    # user: "0:0" is DELIBERATE.
+    # The image declares User 0
+    # and is distroless (only the
+    # /bin/cortex binary; no shell
+    # or tools), so there is no
+    # setup step that could chown
+    # the TOS data folder and drop
+    # privileges; a root-owned TOS
+    # data folder would make the
+    # storage unwritable for the
+    # image's nonroot user. Running
+    # as root is the image's own
+    # default and only affects
+    # file ownership inside the
+    # mounted data folder. This
+    # root exemption is disclosed
+    # in the .lang in all 26
+    # languages and in the
+    # submission Remarks.
+    # No credential is packaged
+    # and none can be set: Cortex
+    # has no built-in basic-auth
+    # login to give a generated
+    # password to (verified from
+    # the binary's flag list), so
+    # this package runs with
+    # -auth.enabled=false
+    # (single-tenant mode). Anyone
+    # who can reach the port can
+    # push and query metrics over
+    # plain HTTP -- trusted LAN
+    # only, never expose it to the
+    # internet (disclosed in all
+    # 26 languages).
+    # Third-party API disclosure:
+    # this package sends no data
+    # to third-party APIs; no
+    # object storage is configured
+    # (filesystem backend only)
+    # and the binary has no
+    # analytics, telemetry or
+    # usage-reporting flag or
+    # behaviour (verified from the
+    # flag list and the boot log).
+    # This is disclosed in the
+    # .lang in all 26 languages.
+    # The ring interface flags add
+    # lo to the upstream eth0/en0
+    # defaults so the single
+    # binary can advertise itself
+    # on loopback in any container
+    # network. The alertmanager
+    # external URL is a localhost
+    # placeholder (upstream
+    # refuses to start without
+    # one); it only affects links
+    # inside alert notifications.
+    # The alertmanager storage
+    # path MUST be set explicitly:
+    # its upstream default is the
+    # relative "data/", which
+    # resolves to /data here, and
+    # the multi-tenant
+    # alertmanager then deletes
+    # unknown subdirectories of
+    # /data (it deleted the TSDB
+    # WAL directory on recreation
+    # in live testing). It is
+    # therefore pinned to its own
+    # subdirectory, as is the
+    # querier active-query tracker
+    # (relative default).
+    command:
+      - "-target=all"
+      - "-auth.enabled=false"
+      - "-server.http-listen-port=9009"
+      - "-server.grpc-listen-address=127.0.0.1"
+      - "-server.grpc-listen-port=9095"
+      - "-memberlist.bind-addr=127.0.0.1"
+      - "-distributor.ring.store=inmemory"
+      - "-ring.store=inmemory"
+      - "-compactor.ring.store=inmemory"
+      - "-store-gateway.sharding-ring.store=inmemory"
+      - "-ruler.ring.store=inmemory"
+      - "-alertmanager.sharding-ring.store=inmemory"
+      - "-distributor.replication-factor=1"
+      - "-store-gateway.sharding-ring.replication-factor=1"
+      - "-alertmanager.sharding-ring.replication-factor=1"
+      - "-blocks-storage.backend=filesystem"
+      - "-blocks-storage.filesystem.dir=/data/blocks"
+      - "-blocks-storage.tsdb.dir=/data/tsdb"
+      - "-blocks-storage.bucket-store.sync-dir=/data/tsdb-sync"
+      - "-compactor.data-dir=/data/compactor"
+      - "-ruler-storage.backend=filesystem"
+      - "-ruler-storage.filesystem.dir=/data/ruler"
+      - "-alertmanager-storage.backend=filesystem"
+      - "-alertmanager-storage.filesystem.dir=/data/alertmanager"
+      - "-alertmanager.web.external-url=http://localhost:18314"
+      - "-alertmanager.storage.path=/data/alertmanager-state"
+      - "-querier.active-query-tracker-dir=/data/active-query-tracker"
+      - "-ingester.lifecycler.interface=lo"
+      - "-distributor.ring.instance-interface-names=lo"
+      - "-compactor.ring.instance-interface-names=lo"
+      - "-store-gateway.sharding-ring.instance-interface-names=lo"
+      - "-ruler.ring.instance-interface-names=lo"
+      - "-alertmanager.sharding-ring.instance-interface-names=lo"
+      - "-frontend.instance-interface-names=lo"
+      - "-querier.instance-interface-names=lo"
+    # No healthcheck: the image is
+    # distroless and ships no
+    # shell, curl, wget or any
+    # other tool, and the cortex
+    # binary has no probe mode
+    # (its flags start the server
+    # or print version/modules),
+    # so there is no in-container
+    # command that could probe the
+    # /ready endpoint. A fake
+    # probe (e.g. -version, which
+    # exits 0 even when the server
+    # is down) was deliberately
+    # not used. Same shape as Loki
+    # and Gatus. The service is
+    # verified by the live boot
+    # check instead (see
+    # research/terramaster-apps-159.md):
+    # /ready answers 200 once the
+    # ingester is ready.
+
+x-app-meta:
+  web:
+    port: 18314
+    protocol: http
