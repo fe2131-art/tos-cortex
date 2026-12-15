@@ -43,7 +43,12 @@ services:
     image: cortexproject/cortex:v1.22.0
     container_name: __APP_ID__
     restart: unless-stopped
-    user: "0:0"
+    user: "1000:1000"
+    # Non-root (V1 rectification, 2026-12-14): the image declares
+    # User 0, but the cortex binary only writes to the TOS data
+    # folder (/data), which the TOS installer chowns to this UID,
+    # so 1000:1000 works; no setup step needs root. The binary
+    # listens on 9009 (>= 1024), so no privileged port is needed.
     # The TOS data folder is
     # mounted at /data: it holds
     # the TSDB WAL and head
@@ -85,25 +90,13 @@ services:
       - "18314:9009"
     environment:
       - TZ=${TZ:-Asia/Shanghai}
-    # user: "0:0" is DELIBERATE.
-    # The image declares User 0
-    # and is distroless (only the
-    # /bin/cortex binary; no shell
-    # or tools), so there is no
-    # setup step that could chown
-    # the TOS data folder and drop
-    # privileges; a root-owned TOS
-    # data folder would make the
-    # storage unwritable for the
-    # image's nonroot user. Running
-    # as root is the image's own
-    # default and only affects
-    # file ownership inside the
-    # mounted data folder. This
-    # root exemption is disclosed
-    # in the .lang in all 26
-    # languages and in the
-    # submission Remarks.
+    # user: "1000:1000" — non-root (V1 rectification, 2026-12-14).
+    # The image declares User 0 and is distroless (only the
+    # /bin/cortex binary; no shell or tools), but the binary
+    # only writes to the TOS data folder (/data), which the
+    # TOS installer chowns to UID 1000, so no root setup step
+    # is needed. This non-root run is disclosed in the .lang
+    # in all 26 languages and in the submission Remarks.
     # No credential is packaged
     # and none can be set: Cortex
     # has no built-in basic-auth
